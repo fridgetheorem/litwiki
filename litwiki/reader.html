@@ -24,7 +24,7 @@ button,input,select{font:inherit}button{cursor:pointer}
 .ic{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #pageno{width:3.4rem;padding:.25rem .3rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);text-align:right}
 .sw{width:1.35rem;height:1.35rem;border-radius:50%;border:2px solid var(--line);padding:0}.sw.on{outline:2px solid var(--acc);outline-offset:1px}
-#width{width:5.5rem}
+#width{width:4.6rem;padding:.2rem .3rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;text-align:center}#width:disabled{opacity:.4}
 #savestate{font-size:.85rem}#savestate.ok{color:var(--ok)}#savestate.dirty{color:var(--new)}#count{font-size:.85rem;color:var(--mut)}
 #hint{flex:none;padding:.2rem .8rem;font-size:.85rem;color:var(--mut);border-bottom:1px solid var(--line)}#hint.bad{color:var(--bad)}
 #rbody{position:relative;flex:1;min-height:0;display:flex;gap:.6rem;padding:.6rem}
@@ -84,7 +84,7 @@ __NAV__
 <div class="grp" id="colors"><button class="sw" data-color="#d62828" type="button" aria-label="Red" title="Red"></button><button class="sw" data-color="#facc15" type="button" aria-label="Yellow" title="Yellow"></button>
 <button class="sw" data-color="#16a34a" type="button" aria-label="Green" title="Green"></button><button class="sw" data-color="#2563eb" type="button" aria-label="Blue" title="Blue"></button>
 <button class="sw" data-color="#111111" type="button" aria-label="Black" title="Black"></button><button class="sw" data-color="#a855f7" type="button" aria-label="Purple" title="Purple"></button></div>
-<input id="width" type="range" min="0.6" max="30" step="0.2" value="1.6" aria-label="Stroke width" title="Stroke width (font size for text)">
+<input id="width" type="number" min="0.1" max="80" step="0.1" value="1.6" inputmode="decimal" aria-label="Size in points" title="Stroke width (points); font size for text">
 <span class="sep"></span>
 <div class="grp"><button class="tb" id="undo" type="button" disabled title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button><button class="tb" id="redo" type="button" disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button></div>
 <span class="sep"></span>
