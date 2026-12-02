@@ -4,8 +4,8 @@
 import * as pdfjsLib from "/app/static/vendor/pdfjs/build/pdf.min.mjs";
 import { EventBus, FindState, PDFViewer, PDFLinkService, PDFFindController } from "/app/static/vendor/pdfjs/web/pdf_viewer.mjs";
 import { getStroke } from "/app/static/vendor/perfect-freehand/index.mjs";
-import { TOOL_KEYS, UNDO_KEY, REDO_KEYS, actionFor, label } from "/app/static/shortcuts.mjs";
-import { newId, isTyping, TouchGestures, strokeHit, outlineToPath, findAttempts, History, Outbox } from "/app/static/ink-core.mjs";
+import { TOOL_KEYS, UNDO_KEY, REDO_KEYS, ZOOM_KEYS, actionFor, label } from "/app/static/shortcuts.mjs";
+import { newId, isTyping, TouchGestures, strokeHit, outlineToPath, findAttempts, History, Outbox, pathLength, floorPressure, freehandOptions, isDot, dotPath } from "/app/static/ink-core.mjs";
 
 const D = JSON.parse(document.getElementById("reader-data").textContent);
 const $ = id => document.getElementById(id);
@@ -36,6 +36,11 @@ const TOOLS = { pen: { kind: "pen", opacity: 1, thinning: 0.5 }, highlighter: { 
 const widths = { pen: 1.6, highlighter: 14, text: 12 };
 
 const baseView = pv => pv.pdfPage.getViewport({ scale: 1 });   // scale 1, the page's own rotation: top-left origin, CSS px = points
+// One stroke's outline: a dot for a stroke that hardly moved, otherwise perfect-freehand with options tuned for its length.
+function outline(pts, kind, size, hasPressure) {
+  const len = pathLength(pts);
+  return isDot(len, size) ? dotPath(pts, size) : outlineToPath(getStroke(pts, freehandOptions(kind, size, len, !hasPressure)));
+}
 function strokePath(s, base) {
   const toView = (x, y) => base.convertToViewportPoint(x, y);
   let d = "";
@@ -43,12 +48,9 @@ function strokePath(s, base) {
     const pts = [];
     for (let j = 0; j < flat.length; j += 2) {
       const [x, y] = toView(flat[j], flat[j + 1]);
-      pts.push(s.pressures && s.pressures[i] ? [x, y, s.pressures[i][j / 2]] : [x, y]);
+      pts.push(s.pressures && s.pressures[i] ? [x, y, floorPressure(s.pressures[i][j / 2], s.kind)] : [x, y]);
     }
-    if (pts.length === 1) pts.push([pts[0][0] + 0.01, pts[0][1]]);
-    const t = TOOLS[s.kind] || TOOLS.pen;
-    d += outlineToPath(getStroke(pts, { size: s.width, thinning: t.thinning, smoothing: 0.5, streamline: 0.5,
-                                         simulatePressure: !s.pressures, last: true })) + " ";
+    d += outline(pts, s.kind, s.width, !!s.pressures) + " ";
   });
   return d;
 }
@@ -129,15 +131,18 @@ function onDown(ev, L) {
   const up = e => {
     if (!drawing || e.pointerId !== drawing.id) return;
     L.wrap.removeEventListener("pointermove", move); L.wrap.removeEventListener("pointerup", up); L.wrap.removeEventListener("pointercancel", up);
+    if (e.type === "pointerup" && !drawing.eraser) {   // the lift-off position is part of the stroke (it matters for short ones)
+      const q = svgPoint(L, e), last = drawing.pts[drawing.pts.length - 1];
+      if (q && (q[0] !== last[0] || q[1] !== last[1])) { drawing.pts.push(q); drawing.pr.push(drawing.pen ? e.pressure : null); }
+    }
     finish(e.type === "pointercancel"); drawing = null;
   };
   L.wrap.addEventListener("pointermove", move); L.wrap.addEventListener("pointerup", up); L.wrap.addEventListener("pointercancel", up);
 }
 function paintLive(dr) {
-  const pts = dr.pts.map((q, i) => { const v = dr.L.base.convertToViewportPoint(q[0], q[1]); return dr.pr[i] ? [v[0], v[1], dr.pr[i]] : v; });
-  if (pts.length === 1) pts.push([pts[0][0] + 0.01, pts[0][1]]);
-  const t = TOOLS[tool] || TOOLS.pen;
-  dr.live.setAttribute("d", outlineToPath(getStroke(pts, { size: width, thinning: t.thinning, smoothing: 0.5, streamline: 0.5, simulatePressure: !dr.pr.some(Boolean) })));
+  const kind = (TOOLS[tool] || TOOLS.pen).kind;
+  const pts = dr.pts.map((q, i) => { const v = dr.L.base.convertToViewportPoint(q[0], q[1]); return dr.pr[i] ? [v[0], v[1], floorPressure(dr.pr[i], kind)] : v; });
+  dr.live.setAttribute("d", outline(pts, kind, width, dr.pr.some(Boolean)));
 }
 function erase(dr, pt) {
   for (const s of byPage(dr.page)) if (strokeHit(s, pt[0], pt[1], 6)) { removeLocal(s); outbox.removed(s); dr.gone.push(s); }
@@ -147,7 +152,7 @@ function finish(cancelled) {
   const dr = drawing;
   if (dr.eraser) { if (dr.gone.length) { history.push({ type: "del", items: dr.gone }); scheduleSave(); updateButtons(); } return; }
   dr.live.remove();
-  if (cancelled) return;
+  if (cancelled && !(dr.pen && dr.pts.length >= 2)) return;   // a stylus stroke the browser cancelled midway is kept, not lost
   const flat = dr.pts.flatMap(q => [q[0], q[1]]);
   const usePr = dr.pr.every(p => p !== null && p !== undefined) && dr.pr.length === dr.pts.length;
   const t = TOOLS[tool];
@@ -219,7 +224,7 @@ function beginEdit(L, s, at) {          // s = an existing box, or null with at 
   d.classList.add("editing"); tt.contentEditable = "true"; tt.spellcheck = true;
   editing = { el: d, tt, L, s, size, color: col, g };
   tt.addEventListener("paste", e => { e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); });
-  tt.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); tt.blur(); } });
+  tt.addEventListener("keydown", e => { const z = actionFor(e); if (z && z.zoom) return; e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); tt.blur(); } });
   tt.addEventListener("focusout", () => setTimeout(() => { if (editing && editing.tt === tt && !d.contains(document.activeElement)) endEdit(); }, 0));
   tt.focus();
   const r = document.createRange(); r.selectNodeContents(tt); r.collapse(false);
@@ -340,8 +345,9 @@ function setTool(t) {
   if (editing) endEdit();
   tool = t;
   const w = $("width");
-  if (t === "text") { w.min = 6; w.max = 48; w.step = 1; width = widths.text; w.value = width; w.title = "Font size"; }
-  else { w.min = 0.6; w.max = 30; w.step = 0.2; w.title = "Stroke width"; if (TOOLS[t]) { width = widths[t]; w.value = width; } }
+  if (t === "text") { w.min = 4; w.max = 72; w.step = 1; width = widths.text; w.value = width; w.title = "Font size (points)"; }
+  else { w.min = 0.1; w.max = 80; w.step = 0.1; w.title = "Stroke width (points); type a value or use the arrows"; if (TOOLS[t]) { width = widths[t]; w.value = width; } }
+  w.disabled = t === "hand" || t === "eraser";
   document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
   viewerEl.classList.toggle("drawing", t !== "hand");
   container.classList.toggle("drawmode", t !== "hand");
@@ -357,14 +363,51 @@ $("undo").addEventListener("click", () => { const op = history.undo(); if (op) a
 $("redo").addEventListener("click", () => { const op = history.redo(); if (op) applyOp(op); });
 $("showink").addEventListener("change", applyVisible);
 $("finger").addEventListener("change", () => { fingerOK = $("finger").checked; setTool(tool); });
-$("width").addEventListener("input", () => { width = +$("width").value; widths[tool in widths ? tool : "pen"] = width; if (editing) { editing.size = width; editing.el.style.fontSize = `calc(${width / editing.L.base.width * 100}cqw)`; } });
+// Size is a number box: type any value (down to 0.1 pt for fine writing) or use its arrows. Out-of-range or empty input is
+// ignored while typing and corrected when the box loses focus.
+const wEl = $("width");
+function applyWidth() {
+  let v = parseFloat(wEl.value);
+  if (!(v >= +wEl.min)) return false;
+  v = Math.min(v, +wEl.max); width = v; widths[tool in widths ? tool : "pen"] = v;
+  if (editing) { editing.size = width; editing.el.style.fontSize = `calc(${width / editing.L.base.width * 100}cqw)`; }
+  return true;
+}
+wEl.addEventListener("input", applyWidth);
+wEl.addEventListener("change", () => { applyWidth(); wEl.value = width; });
+wEl.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); wEl.blur(); } });
 document.querySelectorAll("[data-color]").forEach(b => { b.style.background = b.dataset.color; b.addEventListener("pointerdown", e => { if (editing) e.preventDefault(); });   // keep the cursor in the text box
   b.addEventListener("click", () => { color = b.dataset.color; if (editing) { editing.color = color; editing.el.style.color = color; } store.set("lw-ink-color", color); document.querySelectorAll("[data-color]").forEach(x => x.classList.toggle("on", x === b)); }); });
 // Keyboard shortcuts (the keys live in shortcuts.mjs); they are ignored while typing in a text box or the page field.
+// Zoom belongs to the paper, not the browser: Ctrl/⌘ + / - / 0 and Ctrl+wheel (a trackpad pinch arrives as one) zoom the PDF
+// and the browser's page zoom is suppressed. Works while typing too, so it is checked before the typing guard.
+const zoomLimits = k => Math.max(0.25, Math.min(6, k));
+function zoomPaper(factor, cx, cy) {       // factor > 1 zooms in; (cx, cy) = the point (client px) that stays put, default the centre
+  const r = container.getBoundingClientRect(), x = (cx ?? r.left + r.width / 2) - r.left, y = (cy ?? r.top + r.height / 2) - r.top;
+  const k0 = pdfViewer.currentScale, k1 = zoomLimits(k0 * factor);
+  if (!pdfViewer.pagesCount || k1 === k0) return;
+  pdfViewer.currentScale = k1;
+  const f = k1 / k0;
+  container.scrollLeft = (container.scrollLeft + x) * f - x; container.scrollTop = (container.scrollTop + y) * f - y;
+}
+const resetZoom = () => { pdfViewer.currentScaleValue = "page-width"; };
+let wheelK = 1, wheelAt = null, wheelRaf = 0;
+addEventListener("wheel", ev => {
+  if (!(ev.ctrlKey || ev.metaKey)) return;
+  ev.preventDefault();                                  // no browser page zoom
+  wheelK *= Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.01)); wheelAt = [ev.clientX, ev.clientY];
+  if (!wheelRaf) wheelRaf = requestAnimationFrame(() => { zoomPaper(wheelK, ...wheelAt); wheelK = 1; wheelRaf = 0; });
+}, { passive: false });
+addEventListener("keydown", ev => {
+  const z = actionFor(ev);
+  if (!z || !z.zoom) return;
+  ev.preventDefault();
+  if (z.zoom === "reset") { if (!ev.repeat) resetZoom(); } else zoomPaper(z.zoom === "in" ? 1.1 : 1 / 1.1);
+}, true);
 addEventListener("keydown", ev => {
   if (isTyping(ev.target)) return;
   const a = actionFor(ev);
-  if (!a) return;
+  if (!a || a.zoom) return;
   ev.preventDefault();
   if (a.tool) setTool(a.tool);
   else { const op = a.undo ? history.undo() : history.redo(); if (op) applyOp(op); }
@@ -378,7 +421,8 @@ $("next").addEventListener("click", () => pdfViewer.nextPage());
 $("pageno").addEventListener("change", () => { const n = parseInt($("pageno").value, 10); if (n >= 1 && n <= pdfViewer.pagesCount) pdfViewer.currentPageNumber = n; });
 $("zin").addEventListener("click", () => pdfViewer.increaseScale());
 $("zout").addEventListener("click", () => pdfViewer.decreaseScale());
-$("zfit").addEventListener("click", () => { pdfViewer.currentScaleValue = "page-width"; });
+$("zfit").addEventListener("click", resetZoom);
+$("zin").title = `Zoom in (Ctrl ${label(ZOOM_KEYS.in[0])})`; $("zout").title = `Zoom out (Ctrl ${label(ZOOM_KEYS.out[0])})`; $("zfit").title = `Fit to width (Ctrl ${label(ZOOM_KEYS.reset[0])})`;
 // The chat is a drawer behind the button at the top right of the viewer: closed until opened (remembered).
 function showChat(on) { document.body.classList.toggle("nochat", !on); $("chatbtn").classList.toggle("on", on); $("chatbtn").setAttribute("aria-pressed", String(on)); store.set("lw-reader-drawer", on ? "1" : "0"); }
 $("chatbtn").addEventListener("click", () => showChat(document.body.classList.contains("nochat")));

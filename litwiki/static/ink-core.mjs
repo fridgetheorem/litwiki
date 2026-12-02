@@ -163,3 +163,30 @@ export class TouchGestures {
   }
   get active() { return this.touches.size > 0; }
 }
+
+
+// ---------- stroke refinement ----------
+// perfect-freehand smooths and "streamlines" a stroke, which is right for a long line but eats a short one (a dot, the tick of
+// an i, the bar of a t): the stroke shrinks, loses its corners, and a stylus's low starting pressure makes it hairline-thin.
+// So short strokes get no streamlining and light smoothing, pressure has a floor, and a stroke that hardly moved is a plain dot.
+export const STROKE = {
+  pen:         { thinning: 0.35, smoothing: 0.5, streamline: 0.3, minPressure: 0.3 },
+  highlighter: { thinning: 0,    smoothing: 0.5, streamline: 0.4, minPressure: 0 },
+  shortLen: 20,        // points: strokes shorter than this are blended toward "no smoothing"
+};
+export function pathLength(pts) {
+  let n = 0;
+  for (let i = 1; i < pts.length; i++) n += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  return n;
+}
+export const floorPressure = (p, kind) => Math.max(p, (STROKE[kind] || STROKE.pen).minPressure);
+export function freehandOptions(kind, size, len, simulatePressure) {
+  const b = STROKE[kind] || STROKE.pen, k = Math.min(1, len / STROKE.shortLen);
+  return { size, thinning: b.thinning, smoothing: b.smoothing * (0.3 + 0.7 * k), streamline: b.streamline * k, simulatePressure, last: true };
+}
+export const isDot = (len, size) => len < Math.max(size * 0.35, 0.25);
+export function dotPath(pts, size) {     // a round dot of diameter `size` at the stroke's centre
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length, r = Math.max(size, 0.2) / 2;
+  const f = v => +v.toFixed(3);
+  return `M${f(cx - r)} ${f(cy)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
+}

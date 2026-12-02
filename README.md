@@ -193,10 +193,12 @@ one row per stroke, in PDF coordinates like Zotero's ink annotations, so they ca
 Stylus handling is the browser's: litwiki only checks the pointer type and has no palm rejection of its own (the OS and browser do that). Stroke smoothing is
 [perfect-freehand](https://github.com/steveruizok/perfect-freehand). Both libraries are vendored under `litwiki/static/vendor/` (Apache-2.0 and MIT), so the reader works offline.
 
-**Keyboard shortcuts (desktop):** `A` hand, `Z` pen, `Q` highlighter, `W` text box, `E` eraser, `Ctrl/⌘+Z` undo, `Ctrl/⌘+Y` (or `Ctrl/⌘+Shift+Z`) redo. They are ignored while you type in a text box. To change them edit `litwiki/static/shortcuts.mjs` (one table), then `litwiki restart web` and reload the reader; the toolbar tooltips are generated from that table.
+**Pen size and short strokes.** The size next to the colours is a number box (type a value or use its arrows; 0.1–80 pt for strokes, 4–72 pt for text) so fine handwriting is possible. Short strokes (dots, the tick of an i, the bar of a t) are kept true to what you wrote: no streamlining, light smoothing, a floor on stylus pressure so a gentle touch isn't hairline-thin, the lift-off point is included, and a stroke that hardly moved is drawn as a round dot. A stylus stroke the browser cancels midway is kept. The tuning is the `STROKE` table in `litwiki/static/ink-core.mjs`.
+
+**Keyboard shortcuts (desktop):** `A` hand, `Z` pen, `Q` highlighter, `W` text box, `E` eraser, `Ctrl/⌘+Z` undo, `Ctrl/⌘+Y` (or `Ctrl/⌘+Shift+Z`) redo. `Ctrl/⌘ +`, `Ctrl/⌘ -` and `Ctrl/⌘ 0` zoom in, zoom out and fit the *paper* (the browser's own page zoom is suppressed in the reader; Ctrl+wheel and a trackpad pinch zoom the paper too). The tool keys are ignored while you type in a text box. To change them edit `litwiki/static/shortcuts.mjs` (one table), then `litwiki restart web` and reload the reader; the toolbar tooltips are generated from that table.
 
 **Text boxes:** the **T** tool puts typable text on the page: click where it goes, type, and click elsewhere (or press Esc) to finish. Click a box to edit it, drag its ⋮⋮ grip to move it,
-drag its right edge to change the width, ✕ (or the eraser) deletes it. The font size is the width slider and the colour is the swatches. Boxes are saved like strokes
+drag its right edge to change the width, ✕ (or the eraser) deletes it. The font size is the size box (a number, in points) and the colour is the swatches. Boxes are saved like strokes
 (same table, `kind = text`, with the rectangle in PDF coordinates), each change is one undo step, and they follow **My notes** show/hide.
 
 **Download:** the download button in the reader gives the original PDF, or the PDF with your strokes added as standard ink annotations, and text boxes as FreeText annotations (Latin text only: the PDF's built-in Helvetica) (made on the fly; the stored file is never modified).
